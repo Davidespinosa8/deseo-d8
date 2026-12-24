@@ -1,206 +1,149 @@
 "use client";
-import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import confetti from 'canvas-confetti';
-import { db, auth } from '@/lib/firebase';
-import { signInAnonymously } from "firebase/auth";
-import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { LAUNCH, COLLECTIONS, MEDIA, countdown, cleanName, getCollection, validWish, chooseWish, storageKey } from "@/lib/deseos2027";
 
-const VARIANTES = [
-  { nombre: 'Fotografia', video: '/Fotografia.mov', img: '/Fotografia.png' },
-  { nombre: 'Pandulce', video: '/Pandulce.mov', img: '/Pandulce.png' },
-  { nombre: 'Saludo', video: '/Saludo.mov', img: '/Saludo.png' },
-  { nombre: 'Vino', video: '/Vino.mov', img: '/Vino.png' }
-];
+const dots = Array.from({length: 32}, (_, i) => ({ x: (i * 73 + 17) % 100, y: (i * 47 + 9) % 100, size: i % 5 === 0 ? 3 : 1.5, delay: (i % 9) * -.73 }));
+const pad = n => String(n).padStart(2, "0");
+const year = "2027";
 
-// FECHA DE LANZAMIENTO: 25 de Diciembre 2025, 00:00:00
-const FECHA_OBJETIVO = new Date("2025-12-25T00:00:00").getTime();
+function Mark() { return <span className="brand"><span className="brand-monogram">D<span>8</span></span><span className="brand-word">CREATIVE</span></span>; }
+
+function Envelope() { return <div className="envelope-scene" aria-hidden="true"><div className="envelope-glow"/><div className="envelope"><div className="envelope-paper"><span>UN DESEO PARA</span><b>2027</b></div><div className="envelope-back"/><div className="envelope-bottom"/><div className="envelope-flap"/><div className="wax"><span>D8</span></div></div><span className="spark s1">✦</span><span className="spark s2">✧</span><span className="spark s3">✦</span></div>; }
+
+function wrapLines(ctx, text, maxWidth) {
+  const lines = []; let line = "";
+  for (const word of text.split(/\s+/)) {
+    const next = line ? line + " " + word : word;
+    if (line && ctx.measureText(next).width > maxWidth) { lines.push(line); line = word; } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+async function cardBlob(name, collection, phrase) {
+  const canvas = document.createElement("canvas"); canvas.width = 1080; canvas.height = 1350;
+  const c = canvas.getContext("2d"); if (!c) throw Error("Canvas no disponible");
+  const bg = c.createLinearGradient(0, 0, 1080, 1350); bg.addColorStop(0, "#26211a"); bg.addColorStop(.55, "#11100e"); bg.addColorStop(1, "#080907"); c.fillStyle = bg; c.fillRect(0,0,1080,1350);
+  const light = c.createRadialGradient(540,360,10,540,360,650); light.addColorStop(0,"rgba(224,188,121,.13)"); light.addColorStop(1,"rgba(224,188,121,0)"); c.fillStyle=light; c.fillRect(0,0,1080,1350);
+  c.strokeStyle="#80673d"; c.lineWidth=2; c.strokeRect(50,50,980,1250); c.strokeStyle="#403524"; c.strokeRect(66,66,948,1218);
+  c.textAlign="center"; c.fillStyle="#e0bc79"; c.font="bold 36px Arial"; c.fillText("D8 CREATIVE",540,145);
+  c.font="38px Georgia"; c.fillText("✦",540,224); c.font="92px Georgia"; c.fillStyle="#f5ecd9"; c.fillText(year,540,346);
+  c.fillStyle="#e0bc79"; c.font="26px Arial"; c.fillText(collection.title.toUpperCase(),540,420);
+  const recipient = name ? "Para " + name : "Un deseo para vos";
+  c.font="italic 34px Georgia"; c.fillStyle="#e0bc79"; wrapLines(c,recipient,850).slice(0,2).forEach((line,i)=>c.fillText(line,540,488+i*44));
+  c.font="54px Georgia"; c.fillStyle="#f5ecd9"; let lines=wrapLines(c,phrase,810); let size=54;
+  while (lines.length > 7 && size > 38) { size-=2; c.font=size+"px Georgia"; lines=wrapLines(c,phrase,810); }
+  const lineHeight=size*1.28; const start=790-(lines.length-1)*lineHeight/2;
+  lines.forEach((line,i)=>c.fillText(line,540,start+i*lineHeight));
+  c.strokeStyle="#80673d"; c.beginPath(); c.moveTo(440,1080); c.lineTo(640,1080); c.stroke();
+  c.fillStyle="#e0bc79"; c.font="italic 36px Georgia"; c.fillText("Gracias por ser parte de mi año.",540,1150);
+  c.font="24px Arial"; c.fillText("DAVID ESPINOSA  ·  D8 CREATIVE",540,1220);
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("No se pudo crear la tarjeta")),"image/png"));
+}
 
 export default function Regalo() {
-  const [estado, setEstado] = useState('cargando');
-  const [frase, setFrase] = useState("");
-  const [varianteActual, setVarianteActual] = useState(VARIANTES[0]); 
-  const [errorMsg, setErrorMsg] = useState("");
-  
-  const [bloqueado, setBloqueado] = useState(true);
-  const [tiempoRestante, setTiempoRestante] = useState({ dias: 0, horas: 0, min: 0, seg: 0 });
-
-  const videoRef = useRef(null);
-
-  // --- CORRECCIÓN: Definimos la función ANTES del useEffect para evitar el error de declaración ---
-  const asignarRegaloCompleto = async (uid) => {
+  const [config,setConfig] = useState(null);
+  const [now,setNow] = useState(0);
+  const [stage,setStage] = useState("cover");
+  const [wish,setWish] = useState(null);
+  const [notice,setNotice] = useState("");
+  const [busy,setBusy] = useState(false);
+  const videoRef=useRef(null), selectedRef=useRef(false), finalRef=useRef(false);
+  const reduceMotion=useReducedMotion();
+  useEffect(()=>{
+    const params=new URLSearchParams(window.location.search);
+    const name=cleanName(params.get("para") || params.get("nombre"));
+    const preview=params.get("preview")==="1";
+    const key=storageKey(name,preview);
+    let previous=null;
+    try { previous=JSON.parse(localStorage.getItem(key)); } catch {}
+    if (validWish(previous)) setWish(previous);
+    setConfig({name,preview,key}); setNow(Date.now());
+    const timer=setInterval(()=>setNow(Date.now()),1000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const locked=!config?.preview && now<LAUNCH;
+  const collection=wish ? getCollection(wish.collection) : null;
+  const phrase=collection?.wishes[wish.index] || "";
+  const variant=wish ? MEDIA[wish.media] : null;
+  function open(){ if (!locked) setStage(wish ? "final" : "choose"); }
+  async function persist(value) {
+    try { localStorage.setItem(config.key,JSON.stringify(value)); } catch {}
+    if (config.preview || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
     try {
-      const seed = Math.floor(Math.random() * 1000000);
-      const randomId = (seed % 50) + 1;
-      const fraseRef = doc(db, "frases", randomId.toString());
-      const fraseSnap = await getDoc(fraseRef);
-      const varianteIndex = randomId % VARIANTES.length;
+      const [{auth,db},{signInAnonymously},{doc,setDoc,serverTimestamp}] = await Promise.all([import("@/lib/firebase"),import("firebase/auth"),import("firebase/firestore")]);
+      const user=auth.currentUser || (await signInAnonymously(auth)).user;
+      await setDoc(doc(db,"usuarios",user.uid),{deseo2027:{collection:value.collection,index:value.index,media:value.media,fecha:serverTimestamp()}},{merge:true});
+    } catch { /* La experiencia no depende de Firebase. */ }
+  }
+  function choose(id) {
+    if(selectedRef.current) return;
+    selectedRef.current=true;
+    const value=chooseWish(id);
+    setWish(value); void persist(value);
+    if (reduceMotion) { setStage("final"); finalRef.current=true; }
+    else setStage("video");
+  }
+  function reveal() {
+    if(finalRef.current) return;
+    finalRef.current=true; setStage("final");
+    if (!reduceMotion) import("canvas-confetti").then(({default:confetti})=>confetti({particleCount:95,spread:76,origin:{y:.72},colors:["#dfbd7d","#ffefd0","#ac8749"],disableForReducedMotion:true})).catch(()=>{});
+  }
+  function sharedUrl() { const url=new URL(window.location.href); url.search=""; url.hash=""; return url.toString(); }
+  function download(blob) {
+    const url=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download="Mi-deseo-2027-D8.png"; a.click(); setTimeout(()=>URL.revokeObjectURL(url),3000);
+  }
+  async function exportCard(share=false) {
+    if(busy) return; setBusy(true); setNotice("");
+    try {
+      const blob=await cardBlob(config.name,collection,phrase);
+      if(share) {
+        const file=new File([blob],"Mi-deseo-2027-D8.png",{type:"image/png"});
+        if(navigator.canShare?.({files:[file]})) { await navigator.share({files:[file],title:"Mi deseo para 2027",text:"Un deseo para 2027 · D8 Creative"}); }
+        else { download(blob); setNotice("Tarjeta descargada. Ya podés compartirla en tus historias."); }
+      } else { download(blob); setNotice("Tu tarjeta está lista."); }
+    } catch(error) { if(error.name!=="AbortError") setNotice("No se pudo compartir la imagen. Intentá descargarla."); }
+    finally {setBusy(false);}
+  }
+  function whatsapp() {
+    const message="✨ Mi deseo para 2027: “"+phrase+"”\n\nDescubrí el tuyo: "+sharedUrl();
+    window.open("https://wa.me/?text="+encodeURIComponent(message),"_blank","noopener,noreferrer");
+  }
 
-      if (fraseSnap.exists()) {
-        const texto = fraseSnap.data().texto;
-        setFrase(texto);
-        setVarianteActual(VARIANTES[varianteIndex]);
-        await setDoc(doc(db, "usuarios", uid), {
-          fraseId: randomId, 
-          fraseTexto: texto, 
-          varianteIndex, 
-          fecha: serverTimestamp()
-        });
-      }
-    } catch (e) { 
-      console.error(e); 
-    }
-  };
-
-  useEffect(() => {
-    // 1. Lógica del Cronómetro
-    const intervalo = setInterval(() => {
-      const ahora = new Date().getTime();
-      const distancia = FECHA_OBJETIVO - ahora;
-
-      if (distancia <= 0) {
-        setBloqueado(false);
-        clearInterval(intervalo);
-      } else {
-        setTiempoRestante({
-          dias: Math.floor(distancia / (1000 * 60 * 60 * 24)),
-          horas: Math.floor((distancia % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
-          min: Math.floor((distancia % (1000 * 60 * 60)) / (1000 * 60)),
-          seg: Math.floor((distancia % (1000 * 60)) / 1000)
-        });
-      }
-    }, 1000);
-
-    // 2. Lógica de Firebase
-    const iniciar = async () => {
-      try {
-        const userCredential = await signInAnonymously(auth);
-        const uid = userCredential.user.uid;
-        const userDoc = await getDoc(doc(db, "usuarios", uid));
-        
-        if (userDoc.exists()) {
-          const data = userDoc.data();
-          setFrase(data.fraseTexto);
-          if (data.varianteIndex !== undefined) setVarianteActual(VARIANTES[data.varianteIndex]);
-        } else {
-          await asignarRegaloCompleto(uid);
-        }
-        setEstado('listo');
-      } catch (error) {
-        setErrorMsg("Problema de conexión.");
-      }
-    };
-    
-    iniciar();
-    return () => clearInterval(intervalo);
-  }, []);
-
-  const abrirRegalo = () => {
-    setEstado('abriendo');
-    setTimeout(() => setEstado('video'), 800);
-  };
-
-  const lanzarConfeti = () => {
-    confetti({ 
-      particleCount: 150, 
-      spread: 70, 
-      origin: { y: 0.6 }, 
-      colors: ['#FFD700', '#FF4500', '#00FF00'] 
-    });
-  };
-
-  if (estado === 'cargando') return (
-    <div className="flex h-screen items-center justify-center bg-black text-yellow-400 font-mono text-xs tracking-widest uppercase animate-pulse">
-      Cargando destino...
-    </div>
-  );
-
-  return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-black text-white overflow-hidden relative font-sans p-4">
-      
-      <AnimatePresence mode='wait'>
-        
-        {bloqueado ? (
-          <motion.div 
-            key="countdown"
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="text-center z-30"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/Carta.png" alt="Carta" className="w-48 mx-auto mb-10 opacity-50 grayscale" />
-            <h2 className="text-yellow-400 font-black text-2xl mb-4 italic uppercase tracking-tighter">Falta poco para abrirlo...</h2>
-            <div className="flex gap-4 justify-center font-mono text-3xl md:text-5xl">
-              <div className="flex flex-col"><span className="text-white">{tiempoRestante.dias}</span><span className="text-[10px] text-gray-500 uppercase">Días</span></div>
-              <span className="text-yellow-400">:</span>
-              <div className="flex flex-col"><span className="text-white">{tiempoRestante.horas}</span><span className="text-[10px] text-gray-500 uppercase">Hrs</span></div>
-              <span className="text-yellow-400">:</span>
-              <div className="flex flex-col"><span className="text-white">{tiempoRestante.min}</span><span className="text-[10px] text-gray-500 uppercase">Min</span></div>
-              <span className="text-yellow-400">:</span>
-              {/* CORRECCIÓN: Eliminado conflicto text-white y text-yellow-400 */}
-              <div className="flex flex-col"><span className="text-yellow-400">{tiempoRestante.seg}</span><span className="text-[10px] text-gray-500 uppercase font-sans">Seg</span></div>
-            </div>
-            <p className="mt-8 text-gray-500 text-[10px] uppercase tracking-widest">D8 Creative ©</p>
-          </motion.div>
-        ) : (
-          <>
-            {(estado === 'listo' || estado === 'abriendo') && (
-              <motion.div
-                key="sobre"
-                initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 1.5, opacity: 0 }}
-                onClick={abrirRegalo}
-                className="cursor-pointer z-10 flex flex-col items-center"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/Carta.png" alt="Abrir" className="w-64 md:w-80 drop-shadow-[0_0_25px_rgba(255,215,0,0.4)]" />
-                <p className="mt-8 text-xl text-yellow-400 font-bold tracking-[0.3em] animate-pulse uppercase">Toca para abrir</p>
-              </motion.div>
-            )}
-
-            {estado === 'video' && (
-              <motion.div key="vid" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 flex items-center justify-center bg-black">
-                <video 
-                  ref={videoRef} 
-                  src={varianteActual.video} 
-                  autoPlay 
-                  playsInline 
-                  onEnded={() => { setEstado('final'); lanzarConfeti(); }} 
-                  className="w-full h-full object-cover md:object-contain" 
-                />
-              </motion.div>
-            )}
-
-            {estado === 'final' && (
-              <motion.div
-                key="modal" initial={{ y: 100, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
-                className="z-20 max-w-sm w-full bg-white text-black p-6 pt-12 rounded-3xl shadow-2xl text-center border-b-8 border-r-8 border-yellow-400 relative"
-              >
-                <div className="absolute -top-16 left-1/2 transform -translate-x-1/2">
-                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                   <img src={varianteActual.img} alt="D8" className="w-32 h-32 object-contain drop-shadow-xl" />
-                </div>
-                <h2 className="mt-12 text-2xl font-black text-gray-800 mb-2 italic">¡MI DESEO 2026!</h2>
-                <div className="h-1.5 w-12 bg-yellow-400 mx-auto mb-6 rounded-full"></div>
-                <p className="text-xl italic font-medium text-gray-700 leading-relaxed mb-8 px-2">&quot;{frase}&quot;</p>
-                <button 
-                  onClick={async () => {
-                    const shareData = { title: 'D8 2026', text: `✨ Mi deseo: "${frase}"`, url: window.location.href };
-                    if (navigator.share) await navigator.share(shareData);
-                    else { 
-                      await navigator.clipboard.writeText(`${shareData.text} ${shareData.url}`); 
-                      alert("¡Copiado! ✨"); 
-                    }
-                  }}
-                  className="bg-black text-white px-8 py-4 rounded-full font-bold shadow-lg flex items-center gap-2 mx-auto text-xs tracking-widest uppercase"
-                >
-                  Compartir Deseo
-                </button>
-                <p className="mt-6 text-[10px] text-gray-400 font-mono uppercase tracking-widest">D8 Creative</p>
-              </motion.div>
-            )}
-          </>
-        )}
-      </AnimatePresence>
-      {errorMsg && <p className="absolute bottom-4 text-red-500 text-xs font-mono">{errorMsg}</p>}
-    </div>
-  );
+  if(!config) return <main className="initial"><Mark/></main>;
+  const remaining=countdown(now);
+  const greeting=config.name ? "Para " + config.name : "Para vos";
+  return <main className={"experience stage-"+stage}>
+    <div className="ambient" aria-hidden="true">{dots.map((p,i)=><i key={i} style={{left:p.x+"%",top:p.y+"%",width:p.size,height:p.size,animationDelay:p.delay+"s"}}/>)}</div>
+    <header className="top"><Mark/><span className="edition">NAVIDAD 2026 <span>✦</span></span></header>
+    {config.preview && <div className="preview-flag">VISTA PREVIA</div>}
+    <AnimatePresence mode="wait">
+      {stage==="cover" && <motion.section key="cover" className="screen cover" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-12}} transition={{duration:reduceMotion?0:.45}}>
+        <p className="eyebrow">{greeting}</p>
+        <h1>Un deseo<br/><em>para tu 2027.</em></h1>
+        <p className="intro">Hay personas que hacen que un año valga la pena.<br className="desktop-break"/> Gracias por ser parte del mío.</p>
+        <Envelope/>
+        {locked ? <div className="countdown-panel"><p>Tu regalo se abre en</p><div className="countdown" aria-label="Tiempo restante">{remaining.map((n,i)=><div key={i}><b>{pad(n)}</b><small>{["DÍAS","HORAS","MIN","SEG"][i]}</small></div>)}</div><span>25 de diciembre · 00:00 h · Argentina</span></div>
+          : <><button className="primary" onClick={open}>{wish?"Volver a ver mi deseo":"Abrir mi regalo"} <span aria-hidden="true">↗</span></button><p className="micro">Un pequeño regalo, hecho con cariño.</p></>}
+      </motion.section>}
+      {stage==="choose" && <motion.section key="choose" className="screen choose" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-12}} transition={{duration:reduceMotion?0:.35}}>
+        <p className="eyebrow">Una elección para vos</p><h1>¿Qué querés llevar<br/><em>al próximo año?</em></h1><p className="intro">Elegí con el corazón. Dentro de cada opción te espera un deseo.</p>
+        <div className="choices">{COLLECTIONS.map(c=><button className="choice" key={c.id} style={{"--accent":c.color}} onClick={()=>choose(c.id)}><span className="choice-symbol" aria-hidden="true">{c.symbol}</span><span className="choice-text"><strong>{c.title}</strong><small>{c.subtitle}</small></span><span className="choice-arrow" aria-hidden="true">↗</span></button>)}</div>
+        <button className="text-button" onClick={()=>setStage("cover")}>Volver a la carta</button>
+      </motion.section>}
+      {stage==="video" && variant && <motion.section key="video" className="screen reveal" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={{duration:.35}}>
+        <div className="film-frame"><video ref={videoRef} src={variant.video} poster={variant.image} muted autoPlay playsInline preload="metadata" onEnded={reveal} onError={reveal}/><div className="film-overlay"/><div className="film-caption"><span>✦</span><p>Lo mejor está por venir.</p></div></div>
+        <button className="primary" onClick={reveal}>Descubrir mi deseo <span aria-hidden="true">↗</span></button><p className="micro">Podés saltar la animación.</p>
+      </motion.section>}
+      {stage==="final" && collection && <motion.section key="final" className="screen final" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:reduceMotion?0:.5}}>
+        <div className="wish-card"><span className="card-corner tl"/><span className="card-corner tr"/><span className="card-corner bl"/><span className="card-corner br"/>
+          <p className="eyebrow">Tu deseo · {collection.title}</p><div className="card-year">2027</div><div className="card-ornament" aria-hidden="true"><i/>✦<i/></div><p className="recipient">{greeting}</p>
+          <blockquote>“{phrase}”</blockquote><div className="card-divider"/><p className="thanks">Gracias por ser parte de mi año.</p><p className="signature">David Espinosa <span>·</span> D8 Creative</p>
+        </div>
+        <div className="actions"><button className="primary" disabled={busy} onClick={()=>exportCard(false)}>Descargar tarjeta <span aria-hidden="true">↓</span></button><div className="secondary-actions"><button disabled={busy} onClick={()=>exportCard(true)}>Compartir imagen</button><button onClick={whatsapp}>WhatsApp ↗</button></div></div>
+        <p className="status" role="status">{notice}</p>
+      </motion.section>}
+    </AnimatePresence>
+    <footer><span>HECHO CON CARIÑO EN JUNÍN, ARGENTINA</span><span>DAVID ESPINOSA · D8 CREATIVE</span></footer>
+  </main>;
 }

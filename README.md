@@ -1,36 +1,17 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Un deseo para tu 2027 · D8 Creative
 
-## Getting Started
+Edición Navidad 2026, independiente de la versión original. Next.js 16, React 19 y Framer Motion.
 
-First, run the development server:
+## Ejecutar
+`npm ci` y `npm run dev`. Producción: `npm run build` / `npm start`.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- Página pública: `/`, desbloqueo el 25/12/2026 a las 00:00 de Argentina (UTC-3).
+- Enlace personalizado: `/?para=Rayitos%20y%20Colores`.
+- Vista previa inmediata del flujo: `/?para=David&preview=1`. La vista previa usa almacenamiento separado y no escribe en Firebase.
+- Los deseos nuevos se asignan al elegir Luz, Raíces o Vuelo. El mismo navegador conserva su elección por destinatario. Los cuatro MOV originales se conservan; la nueva edición usa copias MP4 H.264 comprimidas a 720 px de ancho, sin pista de audio, y sus PNG originales. La animación puede saltarse.
+- La tarjeta PNG se genera localmente; compartir imagen usa Web Share cuando el dispositivo lo admite, o descarga la imagen. WhatsApp comparte el texto y el enlace genérico, sin incluir el nombre privado.
+- Firebase es opcional: si se configuran las variables NEXT_PUBLIC_FIREBASE originales y las reglas permiten el acceso anónimo, se guarda la última elección en el campo `deseo2027` de `usuarios/{uid}` sin sobrescribir la edición anterior. En caso de error el flujo continúa con almacenamiento local. No se guarda el nombre del destinatario en Firebase. No hay sincronización entre dispositivos.
+- Para volver a probar la selección en la vista previa, usar otro valor de `para` o borrar el almacenamiento local.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Publicación
+Importar esta rama en un despliegue de prueba en Vercel. Configurar NEXT_PUBLIC_SITE_URL con la URL pública final para la imagen al compartir, si corresponde. No sustituir el despliegue de 2025 sin revisar la nueva experiencia. La fecha, colecciones y deseos se editan en `lib/deseos2027.js`.

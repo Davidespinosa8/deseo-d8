@@ -1,9 +1,5 @@
-import Regalo from '@/components/Regalos'; // Ojo: Asegúrate que coincida con el nombre de tu archivo en components
+import Regalo from "@/components/Regalos";
 
 export default function Home() {
-  return (
-    <main>
-      <Regalo />
-    </main>
-  );
+  return <Regalo />;
 }
