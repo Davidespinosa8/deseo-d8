@@ -182,7 +182,7 @@ footer{display:flex;justify-content:space-between;gap:12px;width:min(100%,1180px
 .full-bottom:before,.full-side:before,.full-flap:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(117deg,#fff0 0px,#fff0 3px,#d7b87a06 3px,#d7b87a06 4px);pointer-events:none}
 .full-flap{z-index:3;clip-path:polygon(0 0,100% 0,100% 11%,50% 55%,0 11%);background:radial-gradient(ellipse at 50% 18%,#3a3329 0%,#27231d 48%,#1c1b18 91%)}
 .full-flap-line{position:absolute;inset:0;clip-path:polygon(0 10.6%,50% 54.5%,100% 10.6%,100% 11.15%,50% 55%,0 11.15%);background:linear-gradient(90deg,#695438,#b08a51,#6b573a)}
-.envelope-address{position:absolute;z-index:4;top:clamp(18px,8svh,72px);left:50%;transform:translateX(-50%);text-align:center;width:min(90%,700px);display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.envelope-address{position:absolute;z-index:4;top:clamp(18px,8svh,72px);left:50%;translate:-50% 0;text-align:center;width:min(90%,700px);display:flex;flex-direction:column;align-items:center;pointer-events:none}
 .envelope-address .brand{margin-bottom:clamp(14px,3svh,26px)}
 .envelope-to{color:#c9ae7b;font-size:11px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;max-width:88%;overflow-wrap:anywhere;margin-bottom:14px}
 .envelope-address h1{font-size:clamp(44px,11vw,84px);line-height:.96;letter-spacing:-.062em;filter:drop-shadow(0 3px 3px #0005)}
